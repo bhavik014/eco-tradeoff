@@ -13,7 +13,6 @@
 
   /* ---------- Hero: constraint envelope ---------- */
   const hero = $('.hero'), amb = $('#ambition'), plan = $('#regime-plan');
-  $('#pins').innerHTML = E.hotspots.filter((h) => parseFloat(h.left) > 60).map((h) => `<div class="pin" style="top:${h.top};left:${h.left}"><i></i><span>${esc(h.label)}<small>${esc(h.domain)}</small></span></div>`).join('');
   let regimeIdx = -1;
   function renderRegime() {
     const v = +amb.value;
@@ -41,9 +40,7 @@
   amb.addEventListener('input', renderRegime);
   renderRegime();
 
-  /* ---------- Ticker, principles ---------- */
-  const tick = ['UN SDG 06 Clean water', 'Jal Shakti Abhiyan', 'Mission LiFE', 'Swachh Bharat Mission 2.0', 'National Solar Mission and Net Zero 2070', 'National Clean Air Programme', 'Green India Mission', 'UN SDG 13 Climate action'];
-  $('#ticker').innerHTML = [...tick, ...tick].map((t) => `<span>${t}</span>`).join('');
+  /* ---------- Principles ---------- */
   $('#principles').innerHTML = E.principles.map((p) => `<div class="principle"><span class="metric">${esc(p.metric)}</span><h3>${esc(p.title)}</h3><p>${esc(p.body)}</p></div>`).join('');
 
   /* ---------- Missions ---------- */
@@ -75,7 +72,7 @@
     const m = E.missions.find((x) => x.id === b.dataset.plan);
     Object.assign(state, { problem: m.samplePrompt, govObjective: m.id, domainOverride: m.domainHint || 'auto' });
     syncForm(); update();
-    $('#assistant').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    if (window.lenis) window.lenis.scrollTo('#assistant', { offset: -70, duration: 1.4 }); else $('#assistant').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
   });
   showMission(E.missions[0].id);
 
@@ -351,8 +348,12 @@
       g.setAttribute('aria-label', `${c.id}: ₹${c.cost / 1000}k, ${c.water} kL per month, ${c.up} upkeep points, ${c.ok ? 'fits your limits' : 'over a limit'}${c === r.best ? ', best plan' : ''}`);
       g.setAttribute('aria-pressed', c.id === selected);
     }
+    // hand state to the 3D view (opt3d.js), which may load after this runs
+    window.__optState = { all: r.all, best: r.best, budget, upkeep, selected };
+    document.dispatchEvent(new CustomEvent('opt:update', { detail: window.__optState }));
   }
   [bEl, uEl].forEach((el) => el.addEventListener('input', renderOpt));
+  document.addEventListener('opt:select', (e) => { selected = selected === e.detail ? null : e.detail; renderOpt(); });
   $('#weights').addEventListener('change', renderOpt);
   renderOpt();
 

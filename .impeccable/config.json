@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-07T17:12:03.174Z",
+        "reason": "Claude verified: flagged text is white on the dark #121c26 3D hero/bar; detector measured against body #eceee8"
+      }
+    ]
+  }
+}
