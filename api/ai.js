@@ -1,6 +1,7 @@
 // Vercel serverless function: AI research + expert Q&A via Google Gemini.
 // Needs GEMINI_API_KEY in the Vercel project env. Without it, the page keeps working on the instant engine.
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash';
 
 const SYSTEM = `You are a pragmatic sustainability engineer advising sites in India (campuses, offices, homes, farms, factories).
 Ground advice in the user's real limits: budget, timeline, upkeep capacity, space, setting.
@@ -44,17 +45,25 @@ export default async function handler(req, res) {
   }
 
   try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
-      }),
+    const payload = JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
     });
+    // Retry busy/overloaded responses with backoff, then fall back to a second model.
+    let r;
+    for (const model of [MODEL, FALLBACK]) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: payload,
+        });
+        if (r.status !== 503 && r.status !== 429) break;
+        await new Promise((ok) => setTimeout(ok, 700 * 2 ** attempt));
+      }
+      if (r.ok) break;
+    }
     if (r.status === 429) return res.status(200).json({ ok: false, error: 'The AI is busy right now. Wait a minute and try again.' });
-    if (!r.ok) return res.status(200).json({ ok: false, error: 'The AI service returned an error. Try again shortly.' });
+    if (!r.ok) { console.error('gemini', r.status, (await r.text()).slice(0, 300)); return res.status(200).json({ ok: false, error: 'The AI service returned an error. Try again shortly.' }); }
     const j = await r.json();
     const text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
     const data = safeParse(text);
