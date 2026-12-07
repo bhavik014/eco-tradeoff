@@ -132,6 +132,7 @@
     <div class="shortlist">
       <div class="shortlist-head">
         <h3>Your shortlist</h3>
+        <button type="button" class="to-opt" id="to-opt">Optimise this shortlist</button>
         <span class="live" id="source-tag">Live recommendations</span>
       </div>
       <p class="summary" id="summary" role="status"></p>
@@ -158,11 +159,16 @@
   <div class="wrap">
     <div class="section-head on-dark">
       <h2>Every bundle, tested.</h2>
-      <p>A campus water case: four real interventions make fifteen possible bundles. Move the budget and upkeep limits; the solver checks all fifteen, drops what doesn't fit, and marks the best plan.</p>
+      <p>Start from your shortlist or the campus water case, edit the options to match your site, then set your limits. The solver tests every possible bundle, drops what doesn't fit, and marks the best plan.</p>
     </div>
 
     <div class="opt-grid">
       <div class="opt-controls">
+        <div class="source" id="source" role="group" aria-label="Candidate interventions">
+          <button type="button" data-src="mine" aria-pressed="true">From my shortlist</button>
+          <button type="button" data-src="case" aria-pressed="false">Campus water case</button>
+        </div>
+        <p class="src-note" id="src-note"></p>
         <div class="slider-row">
           <label for="budget">Budget ceiling</label>
           <output id="budget-out" for="budget">₹50k</output>
@@ -177,7 +183,9 @@
           <legend>Optimise for</legend>
           <div id="weights"></div>
         </fieldset>
+        <div class="items-head"><span id="bundle-count"></span></div>
         <ul class="items" id="items"></ul>
+        <button type="button" class="add-item" id="add-item">Add an intervention</button>
       </div>
 
       <div class="opt-result">
@@ -193,7 +201,7 @@
         </div>
         <figure class="plot" id="plot-flat">
           <svg id="plot" viewBox="0 0 640 380" role="img" aria-labelledby="plot-cap"></svg>
-          <figcaption id="plot-cap">Cost against water saved for all fifteen bundles. Select a point to inspect it; the dashed line is your budget.</figcaption>
+          <figcaption id="plot-cap">Cost against benefit for every bundle. Select a point to inspect it; the dashed line is your budget.</figcaption>
         </figure>
         <div class="legend"><span class="k k-opt">Best plan</span><span class="k k-par">Pareto frontier</span><span class="k k-ok">Fits limits</span><span class="k k-no">Over a limit</span></div>
       </div>
@@ -213,7 +221,7 @@
     <p>Σ cost<sub>i</sub> · x<sub>i</sub> ≤ budget</p>
     <p>Σ upkeep<sub>i</sub> · x<sub>i</sub> ≤ capacity</p>
     <p>x<sub>i</sub> ∈ {0, 1}</p>
-    <p class="f-note">Four interventions. Fifteen bundles. One next step you can maintain.</p>
+    <p class="f-note">Up to six interventions. Up to 63 bundles. One next step you can maintain.</p>
   </div>
 </section>
 

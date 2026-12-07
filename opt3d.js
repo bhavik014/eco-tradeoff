@@ -36,7 +36,8 @@ function build() {
   const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(6, 12, 8); scene.add(key);
 
   const XS = 10, ZS = 7, YS = 6;
-  const X = (c) => (c / 95000) * XS - XS / 2, Z = (u) => (u / 14) * ZS - ZS / 2, Y = (w) => (w / 120) * YS;
+  let XM = 95000, YM = 120, ZM = 14, dataKey = '';
+  const X = (c) => (c / XM) * XS - XS / 2, Z = (u) => (u / ZM) * ZS - ZS / 2, Y = (w) => (w / YM) * YS;
 
   // floor + grid
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(XS, ZS), new THREE.MeshStandardMaterial({ color: 0x1d2c39, roughness: 1 }));
@@ -76,23 +77,36 @@ function build() {
   scene.add(halo, selRing);
   const pts = new Map();
   const frontierGeo = new THREE.BufferGeometry();
-  scene.add(new THREE.Line(frontierGeo, new THREE.LineBasicMaterial({ color: 0x8eb8de })));
+  const frontier = new THREE.Line(frontierGeo, new THREE.LineBasicMaterial({ color: 0x8eb8de }));
+  scene.add(frontier);
 
   const lab = (cls, text) => { const d = document.createElement('div'); d.className = 'l3 ' + cls; d.textContent = text; labels.appendChild(d); return d; };
   const axisLabels = [
     [lab('axis', 'Cost'), new THREE.Vector3(XS / 2 + 0.6, 0, ZS / 2 + 0.3)],
     [lab('axis', 'Upkeep'), new THREE.Vector3(-XS / 2 - 0.4, 0, ZS / 2 + 0.8)],
     [lab('axis', 'Water saved'), new THREE.Vector3(-XS / 2, YS + 0.6, -ZS / 2)],
-    ...[25000, 50000, 75000].map((c) => [lab('tick', `₹${c / 1000}k`), new THREE.Vector3(X(c), 0, ZS / 2 + 0.45)]),
-    ...[30, 60, 90, 120].map((w) => [lab('tick', `${w} kL`), new THREE.Vector3(-XS / 2 - 0.3, Y(w), -ZS / 2)]),
   ];
+  const benAxis = axisLabels[2][0];
+  const money = (v) => (v >= 1e5 ? `₹${(v / 1e5).toFixed(1).replace(/\.0$/, '')}L` : `₹${Math.round(v / 1000)}k`);
+  const xTicks = [0.25, 0.5, 0.75].map((f) => [lab('tick', ''), new THREE.Vector3(f * XS - XS / 2, 0, ZS / 2 + 0.45), f]);
+  const yTicks = [0.25, 0.5, 0.75, 1].map((f) => [lab('tick', ''), new THREE.Vector3(-XS / 2 - 0.3, f * YS, -ZS / 2), f]);
+  axisLabels.push(...xTicks, ...yTicks);
   const bLab = lab('wall b', ''), uLab = lab('wall u', '');
   const hoverLab = lab('pt', ''), optLab = lab('pt opt', ''), selLab = lab('pt sel', '');
 
   let state = null, budgetX = X(50000), upkeepZ = Z(10), tgtB = budgetX, tgtU = upkeepZ;
   function apply(d) {
     state = d;
-    tgtB = X(Math.min(d.budget, 95000)); tgtU = Z(d.upkeep);
+    if (d.key && d.key !== dataKey) {
+      // candidates changed: rescale axes and rebuild the points
+      dataKey = d.key; XM = d.xMax || XM; YM = d.yMax || YM; ZM = d.zMax || ZM;
+      for (const p of pts.values()) scene.remove(p.s, p.st);
+      pts.clear();
+      benAxis.textContent = d.benefitLabel || 'Benefit';
+      xTicks.forEach(([el, , f]) => { el.textContent = money(XM * f); });
+      yTicks.forEach(([el, , f]) => { el.textContent = `${Math.round(YM * f)} ${d.unit || ''}`; });
+    }
+    tgtB = X(Math.min(d.budget, XM)); tgtU = Z(d.upkeep);
     for (const c of d.all) {
       let p = pts.get(c.id);
       if (!p) {
@@ -105,8 +119,10 @@ function build() {
       if (kind !== p.kind) { p.kind = kind; p.s.material = M[kind]; p.st.material = stemM[kind]; p.k = 0.4; }
     }
     const front = d.all.filter((c) => c.pareto).sort((a, b) => a.cost - b.cost).map((c) => new THREE.Vector3(X(c.cost), Y(c.water), Z(c.up)));
-    frontierGeo.setFromPoints(front.length > 1 ? front : [new THREE.Vector3(), new THREE.Vector3()]);
-    bLab.textContent = `Budget ₹${d.budget / 1000}k`; uLab.textContent = `Upkeep ${d.upkeep} pts`;
+    // fresh geometry each time: setFromPoints can't resize an existing buffer
+    frontier.geometry.dispose();
+    frontier.geometry = new THREE.BufferGeometry().setFromPoints(front.length > 1 ? front : [new THREE.Vector3(), new THREE.Vector3()]);
+    bLab.textContent = `Budget ${money(d.budget)}`; uLab.textContent = `Upkeep ${d.upkeep} pts`;
     optLab.textContent = d.best ? `Best: ${d.best.id}` : '';
     const sel = d.all.find((c) => c.id === d.selected);
     selLab.textContent = sel && sel !== d.best ? sel.id : '';

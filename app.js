@@ -116,6 +116,7 @@
       return {
         ...r.item,
         fitLabel: r.stretches.length ? 'Stretch option' : exact ? 'Exact fit' : 'Strong fit',
+        score: r.score,
         fitNote: r.stretches.length ? `Stretches your ${r.stretches.join(' & ')}` : exact ? 'Matches your exact budget, timeline & upkeep' : 'Fits comfortably inside your limits',
       };
     });
@@ -194,7 +195,8 @@
     $('#suggest').innerHTML = qs.map((q) => `<button type="button">${esc(q)}</button>`).join('');
   }
 
-  function update() { transition(renderOptions); renderThread(); showError(''); }
+  let syncShortlist = () => {}; // set by the optimiser below
+  function update() { transition(renderOptions); renderThread(); showError(''); syncShortlist(); }
   let typing;
   problemEl.addEventListener('input', () => { state.problem = problemEl.value; syncPresetsOnly(); clearTimeout(typing); typing = setTimeout(update, 220); });
   const syncPresetsOnly = () => document.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', E.presets[b.dataset.i].text === state.problem));
@@ -223,7 +225,7 @@
       if (keyOf() !== k) return;
       if (!j.ok) return showError(j.error);
       ai = { key: k, data: j.data };
-      transition(renderOptions); renderThread();
+      transition(renderOptions); renderThread(); syncShortlist();
     } catch { if (keyOf() === k) showError('AI research could not be reached. Your instant shortlist is still available.'); }
     finally { busy(adviseBtn, false); adviseBtn.querySelector('.btn-label').textContent = 'Research this with AI'; }
   });
@@ -248,16 +250,49 @@
 
   syncForm(); renderOptions(); renderThread();
 
-  /* ---------- Optimiser (ported solver) ---------- */
-  function solve(budget, upkeep, w) {
-    const items = E.items, wsum = Math.max(1, w.waterImpact + w.costEfficiency + w.lowUpkeep), out = [];
+  /* ---------- Optimiser: customizable candidates ---------- */
+  const UPK_PTS = { minimal: 2, moderate: 4, dedicated: 7 };
+  const MAX_ITEMS = 6;
+  const money = (v) => (v >= 1e5 ? `₹${(v / 1e5).toFixed(1).replace(/\.0$/, '')}L` : `₹${Math.round(v / 1000)}k`);
+  // Case study keeps the original constants so its scores match the source app exactly.
+  const caseModel = () => ({ source: 'case', unit: 'kL/mo', benefitLabel: 'Water saved', effRef: 24, upMax: 14, range: { min: 1e4, max: 95e3, step: 5e3, value: 5e4, umax: 14, uvalue: 10 },
+    items: E.items.map((x) => ({ code: x.shortCode, name: x.name, cost: x.costInr, benefit: x.waterSavedKLD, impact: x.impactScore, upkeep: x.upkeepPts, note: x.govLink })) });
+  function parseCost(s) {
+    const vals = [...String(s || '').replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)\s*(cr|lakh|l|k)?/gi)].map(([, n, u]) => +n * ({ cr: 1e7, lakh: 1e5, l: 1e5, k: 1e3 }[(u || '').toLowerCase()] || 1));
+    if (!vals.length) return 20000;
+    const mid = vals.length > 1 ? (vals[0] + vals[1]) / 2 : vals[0];
+    return Math.max(1000, Math.round(mid / 1000) * 1000);
+  }
+  function codeFor(title, used) {
+    const w = String(title).replace(/[^A-Za-z ]/g, ' ').split(/\s+/).filter((x) => x.length > 2);
+    let c = ((w[0]?.[0] || 'N') + (w[1]?.[0] || w[0]?.[1] || 'X')).toUpperCase();
+    for (let n = 2; used.has(c); n++) c = c[0] + n;
+    used.add(c); return c;
+  }
+  function shortlistModel() {
+    const useAi = ai && ai.key === keyOf();
+    const opts = (useAi ? ai.data.options : recommend(state).options).slice(0, MAX_ITEMS);
+    const scores = opts.map((o, i) => o.score ?? opts.length - i);
+    const lo = Math.min(...scores), hi = Math.max(...scores), used = new Set();
+    return { source: 'mine', unit: 'impact pts', benefitLabel: 'Impact', dirty: false,
+      items: opts.map((o, i) => ({ code: codeFor(o.title, used), name: o.title, cost: parseCost(o.costRange),
+        benefit: Math.round(30 + 70 * (hi > lo ? (scores[i] - lo) / (hi - lo) : 1)),
+        upkeep: UPK_PTS[o.upkeepTier] ?? (/stretch/i.test(o.fitLabel || '') ? 5 : 3), note: o.govTag || o.impactRange || '' })) };
+  }
+
+  // shortcut: `water` holds the model's benefit (kL/mo for the case, impact pts for custom) so the 3D view needs no rename.
+  function solve(m, budget, upkeep, w) {
+    const items = m.items, wsum = Math.max(1, w.waterImpact + w.costEfficiency + w.lowUpkeep), out = [];
+    const totImpact = items.reduce((a, x) => a + (x.impact ?? x.benefit), 0) || 1;
+    const effRef = m.effRef ?? (Math.max(...items.map((x) => x.benefit / Math.max(0.1, x.cost / 1e4))) || 1);
+    const upMax = m.upMax ?? Math.max(1, items.reduce((a, x) => a + x.upkeep, 0));
     for (let mask = 1; mask < 1 << items.length; mask++) {
       const set = items.filter((_, i) => mask & (1 << i));
-      const cost = set.reduce((a, x) => a + x.costInr, 0), up = set.reduce((a, x) => a + x.upkeepPts, 0), water = set.reduce((a, x) => a + x.waterSavedKLD, 0);
-      const impact = set.reduce((a, x) => a + x.impactScore, 0) / 126;
-      const eff = cost > 0 ? Math.min(1, water / (cost / 1e4) / 24) : 0, low = Math.max(0, 1 - up / 14);
+      const cost = set.reduce((a, x) => a + x.cost, 0), up = set.reduce((a, x) => a + x.upkeep, 0), water = set.reduce((a, x) => a + x.benefit, 0);
+      const impact = set.reduce((a, x) => a + (x.impact ?? x.benefit), 0) / totImpact;
+      const eff = cost > 0 ? Math.min(1, water / (cost / 1e4) / effRef) : 0, low = Math.max(0, 1 - up / upMax);
       const sc = Math.round(((w.waterImpact * impact + w.costEfficiency * eff + w.lowUpkeep * low) / wsum) * 100);
-      out.push({ id: set.map((x) => x.shortCode).join('+'), set, cost, up, water, score: sc, overB: cost > budget, overU: up > upkeep, ok: cost <= budget && up <= upkeep, pareto: false });
+      out.push({ id: set.map((x) => x.code).join('+'), set, cost, up, water, score: sc, overB: cost > budget, overU: up > upkeep, ok: cost <= budget && up <= upkeep, pareto: false });
     }
     const ok = out.filter((c) => c.ok);
     for (const c of ok) c.pareto = !ok.some((o) => o !== c && o.cost <= c.cost && o.water >= c.water && (o.cost < c.cost || o.water > c.water));
@@ -266,32 +301,101 @@
     return { all: out, okCount: ok.length, best };
   }
 
-  const bEl = $('#budget'), uEl = $('#upkeep');
+  const bEl = $('#budget'), uEl = $('#upkeep'), itemsEl = $('#items');
   $('#weights').innerHTML = E.weights.map((w, i) => `<label><input type="radio" name="w" value="${w.id}" ${i === 0 ? 'checked' : ''}><span>${esc(w.label)}</span></label>`).join('');
-  $('#items').innerHTML = E.items.map((x) => `<li class="item" data-code="${x.shortCode}"><span class="code">${x.shortCode}</span><b>${esc(x.name)}</b><span class="price">₹${x.costInr / 1000}k</span><small>${x.waterSavedKLD} kL/mo saved, ${x.upkeepPts} upkeep pts. ${esc(x.govLink)}</small></li>`).join('');
+  let model = shortlistModel();
+  let selected = null;
 
-  // plot scaffold
-  const W = 640, H = 380, L = 52, R = 18, T = 18, B = 40, XMAX = 95000, YMAX = 120;
+  function niceStep(raw) { const p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 5, 10].map((k) => k * p).find((s) => s >= raw); }
+  function setRanges(fresh) {
+    const r = model.range, totCost = model.items.reduce((a, x) => a + x.cost, 0), totUp = model.items.reduce((a, x) => a + x.upkeep, 0);
+    const step = r?.step ?? Math.max(1000, niceStep(totCost / 30));
+    bEl.step = step; bEl.min = r?.min ?? step; bEl.max = r?.max ?? Math.max(step * 2, Math.ceil(totCost / step) * step);
+    uEl.min = 1; uEl.max = r?.umax ?? Math.max(2, totUp);
+    if (fresh) { bEl.value = r?.value ?? Math.round((totCost * 0.55) / step) * step; uEl.value = r?.uvalue ?? Math.max(1, Math.ceil(totUp * 0.6)); }
+    else { bEl.value = Math.min(+bEl.value, +bEl.max); uEl.value = Math.min(+uEl.value, +uEl.max); }
+  }
+
+  function renderEditor() {
+    const n = model.items.length;
+    itemsEl.innerHTML = model.items.map((x, i) => `<li class="item edit" data-i="${i}" data-code="${x.code}">
+      <span class="code">${x.code}</span>
+      <input class="it-name" value="${esc(x.name)}" maxlength="80" aria-label="Name of intervention ${x.code}">
+      <button type="button" class="it-del" aria-label="Remove ${esc(x.name)}" ${n <= 1 ? 'disabled' : ''}>×</button>
+      <div class="it-nums">
+        <label>Cost ₹<input type="number" class="it-cost" min="1" step="1" value="${Math.round(x.cost / 1000)}" aria-label="Cost of ${x.code} in thousands of rupees">k</label>
+        <label>${model.source === 'case' ? 'Saves' : 'Impact'}<input type="number" class="it-ben" min="0" step="1" value="${x.benefit}" aria-label="${model.benefitLabel} for ${x.code}">${model.source === 'case' ? 'kL/mo' : 'pts'}</label>
+        <label>Upkeep<input type="number" class="it-up" min="0" max="20" step="1" value="${x.upkeep}" aria-label="Upkeep points for ${x.code}">pts</label>
+      </div>
+      ${x.note ? `<small>${esc(x.note)}</small>` : ''}
+    </li>`).join('');
+    $('#add-item').hidden = n >= MAX_ITEMS;
+    $('#bundle-count').textContent = `${n} candidates, ${(1 << n) - 1} possible bundles`;
+    document.querySelectorAll('#source button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.src === model.source));
+    $('#src-note').textContent = model.source === 'case'
+      ? 'Four real campus water interventions with measured savings. Edit any number to test your own site.'
+      : 'Your shortlist from the assistant. Cost is the midpoint of each estimate; impact is scored by how well each option fits your problem. Edit any number, rename, add or remove options.';
+  }
+  function loadModel(m) { model = m; selected = null; setRanges(true); renderEditor(); buildPlot(); renderOpt(); }
+  function changed(structural) { delete model.range; model.effRef = undefined; model.upMax = undefined; model.dirty = true; setRanges(false); if (structural) { renderEditor(); selected = null; } buildPlot(); renderOpt(); }
+
+  itemsEl.addEventListener('input', (e) => {
+    const li = e.target.closest('.item'); if (!li) return;
+    const x = model.items[+li.dataset.i], v = e.target.valueAsNumber;
+    if (e.target.classList.contains('it-name')) { x.name = e.target.value.trim() || x.code; model.dirty = true; renderOpt(); return; }
+    if (!Number.isFinite(v) || v < 0) return; // keep last valid number while the field is mid-edit
+    if (e.target.classList.contains('it-cost')) x.cost = Math.max(1, v) * 1000;
+    else if (e.target.classList.contains('it-ben')) { x.benefit = v; delete x.impact; }
+    else if (e.target.classList.contains('it-up')) x.upkeep = Math.min(20, v);
+    changed(false);
+  });
+  itemsEl.addEventListener('click', (e) => {
+    const del = e.target.closest('.it-del'); if (!del || model.items.length <= 1) return;
+    model.items.splice(+del.closest('.item').dataset.i, 1); changed(true);
+  });
+  $('#add-item').addEventListener('click', () => {
+    if (model.items.length >= MAX_ITEMS) return;
+    const used = new Set(model.items.map((x) => x.code)), avg = Math.round(model.items.reduce((a, x) => a + x.benefit, 0) / model.items.length) || 30;
+    model.items.push({ code: codeFor('New option', used), name: 'New intervention', cost: 20000, benefit: avg, upkeep: 3, note: '' });
+    changed(true);
+    itemsEl.querySelector('.item:last-child .it-name')?.select();
+  });
+  $('#source').addEventListener('click', (e) => { const b = e.target.closest('button[data-src]'); if (b) loadModel(b.dataset.src === 'case' ? caseModel() : shortlistModel()); });
+  $('#to-opt').addEventListener('click', () => {
+    loadModel(shortlistModel());
+    if (window.lenis) window.lenis.scrollTo('#optimiser', { offset: -40, duration: 1.4 }); else $('#optimiser').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+  });
+  // follow the assistant until the user edits the candidates by hand
+  syncShortlist = () => { if (model.source === 'mine' && !model.dirty) loadModel(shortlistModel()); };
+
+  // plot scaffold, rebuilt whenever the candidates change
+  const W = 640, H = 380, L = 56, R = 18, T = 18, B = 40;
+  let XMAX = 1, YMAX = 1;
   const sx = (v) => L + (v / XMAX) * (W - L - R), sy = (v) => H - B - (v / YMAX) * (H - T - B);
   const svg = $('#plot');
   const ns = 'http://www.w3.org/2000/svg';
-  const gridY = [0, 30, 60, 90, 120].map((v) => `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${L - 10}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`).join('');
-  const gridX = [0, 25000, 50000, 75000, 95000].map((v) => `<text x="${sx(v)}" y="${H - B + 22}" text-anchor="middle">₹${v / 1000}k</text>`).join('');
-  svg.innerHTML = `<rect class="over" y="${T}" height="${H - T - B}"/><g class="grid axis">${gridY}${gridX}<text x="${L}" y="${T - 4}" >kL saved / month</text></g>
-    <line class="budget-line" x1="0" x2="0" y1="${T}" y2="${H - B}"/><text class="budget-label" x="6" y="${T + 14}"></text>
-    <path class="frontier"/><g class="dots"></g>`;
-  const dotsG = svg.querySelector('.dots');
-  let selected = null;
-  const first = solve(5e4, 10, E.weights[0].weights);
-  for (const c of first.all) {
-    const g = document.createElementNS(ns, 'g');
-    g.setAttribute('class', 'dot'); g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.dataset.id = c.id;
-    g.style.transform = `translate(${sx(c.cost)}px, ${sy(c.water)}px)`;
-    g.innerHTML = `<circle r="7"/><text y="-13" text-anchor="middle">${c.id}</text>`;
-    dotsG.appendChild(g);
+  let dotsG;
+  function buildPlot() {
+    XMAX = +bEl.max;
+    const totBen = model.items.reduce((a, x) => a + x.benefit, 0) || 1, ys = niceStep(totBen / 4);
+    YMAX = Math.ceil(totBen / ys) * ys;
+    const yt = [0, 1, 2, 3, 4].map((k) => Math.round((YMAX * k) / 4)), xt = [0, 0.25, 0.5, 0.75, 1].map((f) => XMAX * f);
+    const gridY = yt.map((v) => `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${L - 10}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`).join('');
+    const gridX = xt.map((v) => `<text x="${sx(v)}" y="${H - B + 22}" text-anchor="middle">${money(v)}</text>`).join('');
+    svg.innerHTML = `<rect class="over" y="${T}" height="${H - T - B}"/><g class="grid axis">${gridY}${gridX}<text x="${L}" y="${T - 4}">${esc(model.benefitLabel)} (${esc(model.unit)})</text></g>
+      <line class="budget-line" x1="0" x2="0" y1="${T}" y2="${H - B}"/><text class="budget-label" x="6" y="${T + 14}"></text>
+      <path class="frontier"/><g class="dots"></g>`;
+    dotsG = svg.querySelector('.dots');
+    for (const c of solve(model, +bEl.value, +uEl.value, E.weights[0].weights).all) {
+      const g = document.createElementNS(ns, 'g');
+      g.setAttribute('class', 'dot'); g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.dataset.id = c.id;
+      g.style.transform = `translate(${sx(c.cost)}px, ${sy(c.water)}px)`;
+      g.innerHTML = `<circle r="7"/><text y="-13" text-anchor="middle">${c.id}</text>`;
+      dotsG.appendChild(g);
+    }
   }
-  dotsG.addEventListener('click', (e) => { const g = e.target.closest('.dot'); if (g) { selected = selected === g.dataset.id ? null : g.dataset.id; renderOpt(); } });
-  dotsG.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.dot')) { e.preventDefault(); e.target.closest('.dot').dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
+  svg.addEventListener('click', (e) => { const g = e.target.closest('.dot'); if (g) { selected = selected === g.dataset.id ? null : g.dataset.id; renderOpt(); } });
+  svg.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.dot')) { e.preventDefault(); e.target.closest('.dot').dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 
   // count-up for the headline stats
   const shown = new Map();
@@ -307,29 +411,31 @@
     const budget = +bEl.value, upkeep = +uEl.value;
     const w = E.weights.find((x) => x.id === document.querySelector('input[name=w]:checked').value).weights;
     setFill(bEl); setFill(uEl);
-    $('#budget-out').textContent = `₹${budget / 1000}k`;
+    $('#budget-out').textContent = money(budget);
     $('#upkeep-out').textContent = `${upkeep} pts`;
-    const r = solve(budget, upkeep, w);
+    const r = solve(model, budget, upkeep, w);
     const focus = r.all.find((c) => c.id === selected) || r.best;
+    const total = r.all.length;
 
-    document.querySelectorAll('.item').forEach((li) => li.classList.toggle('in', !!r.best?.set.some((x) => x.shortCode === li.dataset.code)));
+    itemsEl.querySelectorAll('.item').forEach((li) => li.classList.toggle('in', !!r.best?.set.some((x) => x.code === li.dataset.code)));
 
     const best = $('#best');
     best.classList.toggle('none', !focus);
     if (!focus) {
-      best.innerHTML = `<div class="best-top"><span>No bundle fits</span><span>0 of 15 fit your limits</span></div><h3>Raise the budget or upkeep capacity to unlock a plan.</h3>`;
+      best.innerHTML = `<div class="best-top"><span>No bundle fits</span><span>0 of ${total} fit your limits</span></div><h3>Raise the budget or upkeep capacity, or lower an option's cost or upkeep.</h3>`;
     } else {
       const isBest = focus === r.best;
       if (!best.querySelector('.stats')) best.innerHTML = `<div class="best-top"><strong class="bt-l"></strong><span class="bt-r"></span></div><h3></h3><div class="stats">
-        <div class="stat" data-s="cost"><span>Total cost</span><b></b></div><div class="stat"><span>Water saved</span><b data-s="water"></b></div>
+        <div class="stat" data-s="cost"><span>Total cost</span><b></b></div><div class="stat"><span class="ben-label"></span><b data-s="water"></b></div>
         <div class="stat" data-s="up"><span>Upkeep load</span><b></b></div><div class="stat"><span>Score</span><b data-s="score"></b></div></div>`;
       best.querySelector('.bt-l').textContent = isBest ? 'Best plan that fits' : focus.ok ? 'Inspecting a bundle that fits' : 'Inspecting a bundle over your limits';
-      best.querySelector('.bt-r').textContent = `${r.okCount} of 15 bundles fit`;
+      best.querySelector('.bt-r').textContent = `${r.okCount} of ${total} bundles fit`;
       best.querySelector('h3').textContent = focus.set.map((x) => x.name).join(' + ');
+      best.querySelector('.ben-label').textContent = model.benefitLabel;
       best.querySelector('[data-s=cost]').classList.toggle('warn', focus.overB);
       best.querySelector('[data-s=up]').classList.toggle('warn', focus.overU);
-      countTo(best.querySelector('[data-s=cost] b'), focus.cost / 1000, (v) => `₹${v}k`);
-      countTo(best.querySelector('[data-s=water]'), focus.water, (v) => `${v} kL/mo`);
+      countTo(best.querySelector('[data-s=cost] b'), focus.cost, money);
+      countTo(best.querySelector('[data-s=water]'), focus.water, (v) => `${v} ${model.source === 'case' ? 'kL/mo' : 'pts'}`);
       countTo(best.querySelector('[data-s=up] b'), focus.up, (v) => `${v} / ${upkeep}`);
       countTo(best.querySelector('[data-s=score]'), focus.score, (v) => `${v}`);
     }
@@ -337,27 +443,30 @@
     // plot
     const bx = sx(Math.min(budget, XMAX));
     svg.querySelector('.budget-line').style.transform = `translateX(${bx}px)`;
-    const lab = svg.querySelector('.budget-label'); lab.textContent = `Budget ₹${budget / 1000}k`; lab.style.transform = `translateX(${bx}px)`;
+    const lab = svg.querySelector('.budget-label'); lab.textContent = `Budget ${money(budget)}`; lab.style.transform = `translateX(${bx}px)`;
     const over = svg.querySelector('.over'); over.setAttribute('x', bx); over.setAttribute('width', Math.max(0, W - R - bx));
     const front = r.all.filter((c) => c.pareto).sort((a, b) => a.cost - b.cost);
     svg.querySelector('.frontier').setAttribute('d', front.length ? 'M' + front.map((c) => `${sx(c.cost)},${sy(c.water)}`).join('L') : '');
     for (const c of r.all) {
-      const g = dotsG.querySelector(`[data-id="${c.id}"]`);
+      const g = dotsG.querySelector(`[data-id="${c.id}"]`); if (!g) continue;
       g.setAttribute('class', `dot ${c.ok ? 'ok' : 'no'}${c === r.best ? ' opt' : ''}${c.id === selected ? ' sel' : ''}`);
       g.querySelector('circle').setAttribute('r', c === r.best ? 11 : c.pareto ? 8 : 6);
-      g.setAttribute('aria-label', `${c.id}: ₹${c.cost / 1000}k, ${c.water} kL per month, ${c.up} upkeep points, ${c.ok ? 'fits your limits' : 'over a limit'}${c === r.best ? ', best plan' : ''}`);
+      g.setAttribute('aria-label', `${c.id}: ${money(c.cost)}, ${c.water} ${model.unit}, ${c.up} upkeep points, ${c.ok ? 'fits your limits' : 'over a limit'}${c === r.best ? ', best plan' : ''}`);
       g.setAttribute('aria-pressed', c.id === selected);
     }
     // hand state to the 3D view (opt3d.js), which may load after this runs
-    window.__optState = { all: r.all, best: r.best, budget, upkeep, selected };
+    window.__optState = { all: r.all, best: r.best, budget, upkeep, selected,
+      key: model.source + ':' + model.items.map((x) => x.code + x.cost + '/' + x.benefit + '/' + x.upkeep).join(','),
+      xMax: XMAX, yMax: YMAX, zMax: +uEl.max, unit: model.source === 'case' ? 'kL' : 'pts', benefitLabel: model.benefitLabel };
     document.dispatchEvent(new CustomEvent('opt:update', { detail: window.__optState }));
   }
   [bEl, uEl].forEach((el) => el.addEventListener('input', renderOpt));
   document.addEventListener('opt:select', (e) => { selected = selected === e.detail ? null : e.detail; renderOpt(); });
   $('#weights').addEventListener('change', renderOpt);
-  renderOpt();
+  loadModel(model);
 
-  // self-check: original app reports 9 feasible bundles and LD+TA+AW best at ₹50k / 10 pts, balanced
-  const chk = solve(5e4, 10, E.weights[0].weights);
+  // self-check: the case study must match the original app (9 bundles fit, LD+TA+AW best, score 60 at ₹50k / 10 pts, balanced)
+  const chk = solve(caseModel(), 5e4, 10, E.weights[0].weights);
   console.assert(chk.okCount === 9 && chk.best.id === 'LD+TA+AW' && chk.best.score === 60, 'optimiser drifted from original', chk);
+  console.assert(parseCost('₹8k–₹22k') === 15000 && parseCost('₹25k–₹1L') === 63000 && parseCost('₹1L+') === 100000, 'parseCost', parseCost('₹25k–₹1L'));
 })();
