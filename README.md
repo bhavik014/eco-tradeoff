@@ -25,3 +25,4 @@ The AI endpoint only runs on Vercel (`vercel dev` locally).
 
 - Bhavik ([@bhavik014](https://github.com/bhavik014))
 - Nishesh Singh ([@singhnishesh7a1-netizen](https://github.com/singhnishesh7a1-netizen))
+- Slokesh ([@slokeshtech](https://github.com/slokeshtech))
