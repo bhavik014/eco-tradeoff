@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eco-Tradeoff — India eco missions & decision assistant</title>
+<meta name="description" content="Match real budgets, timelines, space and upkeep to proven ecological interventions, aligned with India's national eco missions and the UN SDGs.">
+<meta property="og:title" content="Eco-Tradeoff — India eco missions & decision assistant">
+<meta property="og:description" content="Compare environmental interventions, ask a sustainability expert, and plan local action aligned with India's national missions.">
+<meta property="og:image" content="/assets/hero-aerial.jpg">
+<meta name="theme-color" content="#15212C">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232E6A45'/><path d='M8 22 L16 9 L24 22' stroke='%23ECEEE8' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="preload" as="image" href="/assets/hero-aerial.jpg">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar" id="bar">
+  <a class="brand" href="#top" aria-label="Eco-Tradeoff home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24 L16 7 L27 24" /><path d="M10.5 24 L16 15.5 L21.5 24" /></svg>
+    Eco-Tradeoff
+  </a>
+  <nav aria-label="Sections">
+    <a href="#missions">Missions</a>
+    <a href="#assistant">Assistant</a>
+    <a href="#optimiser">Optimiser</a>
+    <a href="#logic">Logic</a>
+  </nav>
+  <a class="btn btn-small" href="#assistant">Find your next step</a>
+</header>
+
+<main id="main">
+
+<!-- HERO: the trade-off itself -->
+<section class="hero" id="top" style="--t:.42">
+  <div class="hero-photo" aria-hidden="true">
+    <img src="/assets/hero-aerial.jpg" alt="" fetchpriority="high">
+    <div class="pins" id="pins"></div>
+  </div>
+  <div class="hero-shade" aria-hidden="true"></div>
+
+  <div class="hero-inner">
+    <p class="kicker">India eco missions, matched to what your site can actually carry</p>
+    <h1 class="hero-title" aria-label="Environmental decisions, made practical.">
+      <span class="line"><span>Environmental</span></span>
+      <span class="line"><span>decisions,</span></span>
+      <span class="line"><span>made practical.</span></span>
+    </h1>
+
+    <div class="envelope" id="envelope">
+      <div class="envelope-head">
+        <label for="ambition">How much can your site carry?</label>
+        <output id="regime-name" for="ambition">Balanced transition</output>
+      </div>
+      <div class="dial">
+        <span>Tight</span>
+        <input id="ambition" type="range" min="0" max="100" value="42" aria-describedby="regime-plan">
+        <span>Full ambition</span>
+      </div>
+      <div class="regime" id="regime-plan" aria-live="polite">
+        <p class="regime-budget" id="regime-budget"></p>
+        <p class="regime-rec" id="regime-rec"></p>
+        <div class="meters">
+          <div class="meter"><span>Impact per rupee</span><b id="m-eff"></b><i><em id="m-eff-bar"></em></i></div>
+          <div class="meter"><span>Structural decarbonisation</span><b id="m-depth"></b><i><em id="m-depth-bar"></em></i></div>
+        </div>
+        <p class="regime-risk" id="regime-risk"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Ticker of missions -->
+<div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker"></div></div>
+
+<!-- IDEA -->
+<section class="idea wrap" id="idea">
+  <div class="idea-lead">
+    <h2>Pair local realities with national missions.</h2>
+    <p>Environmental action shouldn't choose between climate pledges and what a budget or maintenance team can survive. Every site-level choice here maps to India's sustainability objectives and the UN SDGs, so practical steps can unlock schemes, audits and measurable outcomes.</p>
+  </div>
+  <div class="principles" id="principles"></div>
+</section>
+
+<!-- MISSIONS -->
+<section class="missions" id="missions">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Six national missions, translated into site work</h2>
+      <p>Pick a mission to see its target, the schemes behind it, and plan an intervention that supports it.</p>
+    </div>
+    <div class="mission-switch">
+      <div class="mission-index" role="tablist" aria-label="National missions" id="mission-tabs"></div>
+      <article class="mission-detail" id="mission-detail" role="tabpanel" tabindex="0"></article>
+    </div>
+  </div>
+  <div class="sdgs wrap" id="sdgs"></div>
+</section>
+
+<!-- ASSISTANT -->
+<section class="assistant wrap" id="assistant">
+  <div class="section-head">
+    <h2>Decision assistant</h2>
+    <p>Describe the problem, set your limits, and get a shortlist that fits them. Change any limit and the list re-ranks instantly.</p>
+  </div>
+
+  <div class="assist-grid">
+    <form class="brief" id="brief" autocomplete="off">
+      <label for="problem" class="field-label">What environmental challenge are you facing?</label>
+      <textarea id="problem" rows="4" maxlength="4000" placeholder="Describe your site and the challenge"></textarea>
+      <div class="presets" id="presets"></div>
+
+      <div class="fields" id="fields"></div>
+
+      <button type="button" class="btn btn-wide" id="ai-advise">
+        <span class="btn-label">Research this with AI</span>
+      </button>
+      <p class="hint">Uses an AI model to expand the shortlist with costs and evidence. The instant shortlist works without it.</p>
+    </form>
+
+    <div class="shortlist">
+      <div class="shortlist-head">
+        <h3>Your shortlist</h3>
+        <span class="live" id="source-tag">Live recommendations</span>
+      </div>
+      <p class="summary" id="summary" role="status"></p>
+      <p class="impact-note" id="impact-note" hidden></p>
+      <ol class="options" id="options" data-testid="recommendations"></ol>
+    </div>
+  </div>
+
+  <div class="expert" id="expert">
+    <h3>Ask the sustainability expert</h3>
+    <div class="thread" id="thread" aria-live="polite"></div>
+    <form class="ask" id="ask-form">
+      <input id="question" maxlength="2000" aria-label="Question for the sustainability expert" placeholder="Ask about costs, engineering, payback, or national schemes">
+      <button class="btn" type="submit" id="ask-btn">Ask</button>
+    </form>
+    <div class="suggest" id="suggest"></div>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p class="fine">Indicative estimates, not quotations. Scheme alignment does not guarantee eligibility or funding; confirm current rules with the relevant ministry.</p>
+  </div>
+</section>
+
+<!-- OPTIMISER -->
+<section class="optimiser" id="optimiser">
+  <div class="wrap">
+    <div class="section-head on-dark">
+      <h2>Every bundle, tested.</h2>
+      <p>A campus water case: four real interventions make fifteen possible bundles. Move the budget and upkeep limits; the solver checks all fifteen, drops what doesn't fit, and marks the best plan.</p>
+    </div>
+
+    <div class="opt-grid">
+      <div class="opt-controls">
+        <div class="slider-row">
+          <label for="budget">Budget ceiling</label>
+          <output id="budget-out" for="budget">₹50k</output>
+        </div>
+        <input id="budget" type="range" min="10000" max="95000" step="5000" value="50000">
+        <div class="slider-row">
+          <label for="upkeep">Upkeep capacity</label>
+          <output id="upkeep-out" for="upkeep">10 pts</output>
+        </div>
+        <input id="upkeep" type="range" min="2" max="14" step="1" value="10">
+        <fieldset class="weights">
+          <legend>Optimise for</legend>
+          <div id="weights"></div>
+        </fieldset>
+        <ul class="items" id="items"></ul>
+      </div>
+
+      <div class="opt-result">
+        <div class="best" id="best" aria-live="polite"></div>
+        <figure class="plot">
+          <svg id="plot" viewBox="0 0 640 380" role="img" aria-labelledby="plot-cap"></svg>
+          <figcaption id="plot-cap">Cost against water saved for all fifteen bundles. Select a point to inspect it; the dashed line is your budget.</figcaption>
+        </figure>
+        <div class="legend"><span class="k k-opt">Best plan</span><span class="k k-par">Pareto frontier</span><span class="k k-ok">Fits limits</span><span class="k k-no">Over a limit</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- LOGIC -->
+<section class="logic wrap" id="logic">
+  <div class="logic-copy">
+    <h2>Every choice has a trade-off.</h2>
+    <p>More impact can mean more capital, time and maintenance. The solver evaluates every bundle against your budget and upkeep limits, then compares the plans that fit by water benefit, value per rupee and maintenance load.</p>
+    <p>The highest-scoring plan that fits wins. Cost and water saved also define the Pareto frontier: plans where improving one means giving up some of the other. Benefits are assumed additive; confirm overlaps during a site audit.</p>
+  </div>
+  <div class="formula" aria-label="Constrained 0-1 optimisation">
+    <p class="f-max">maximise <i>benefit</i>(<i>x</i>)</p>
+    <p>Σ cost<sub>i</sub> · x<sub>i</sub> ≤ budget</p>
+    <p>Σ upkeep<sub>i</sub> · x<sub>i</sub> ≤ capacity</p>
+    <p>x<sub>i</sub> ∈ {0, 1}</p>
+    <p class="f-note">Four interventions. Fifteen bundles. One next step you can maintain.</p>
+  </div>
+</section>
+
+<section class="close">
+  <div class="wrap">
+    <h2>Sustainability is a decision, not a wishlist.</h2>
+    <p>Start with what you have. Choose what you can maintain. Connect local progress to India's eco missions, and let measured results guide the next investment.</p>
+    <a class="btn btn-light" href="#assistant">Find your next step</a>
+  </div>
+</section>
+</main>
+
+<footer class="foot wrap">
+  <span>Eco-Tradeoff</span>
+  <span>Local realities, national missions, measurable progress.</span>
+</footer>
+
+<script src="/data.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
